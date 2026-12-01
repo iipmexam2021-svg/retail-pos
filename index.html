@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Retail Mobile QR POS</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --success: #16a34a;
+      --danger: #dc2626;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding-bottom: 140px; }
+    header {
+      background: var(--primary); color: #fff; padding: 12px 16px;
+      display: flex; justify-content: space-between; align-items: center;
+      position: sticky; top: 0; z-index: 20; box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+    }
+    header h1 { font-size: 1.1rem; font-weight: 700; }
+    .btn-sm {
+      background: rgba(255,255,255,0.2); color: #fff; border: none;
+      padding: 6px 10px; border-radius: 6px; font-size: 0.8rem; cursor: pointer;
+    }
+    .container { max-width: 600px; margin: 0 auto; padding: 12px; }
+    .card {
+      background: var(--card); border-radius: 12px; padding: 12px;
+      margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+    #reader { width: 100%; border-radius: 8px; overflow: hidden; background: #000; min-height: 220px; }
+    .scanner-controls { display: flex; gap: 8px; margin-top: 10px; }
+    .btn {
+      flex: 1; padding: 10px; border: none; border-radius: 8px; font-weight: 600;
+      font-size: 0.9rem; cursor: pointer; color: #fff;
+    }
+    .btn-primary { background: var(--primary); }
+    .btn-success { background: var(--success); }
+    .btn-danger { background: var(--danger); }
+    .btn-outline { background: #e2e8f0; color: var(--text); }
+    .manual-row { display: flex; gap: 8px; margin-top: 10px; }
+    .manual-row input {
+      flex: 1; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.95rem;
+    }
+    .cart-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .cart-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 0; border-bottom: 1px solid #e2e8f0;
+    }
+    .cart-item:last-child { border-bottom: none; }
+    .item-info { flex: 1; padding-right: 8px; }
+    .item-name { font-weight: 600; font-size: 0.95rem; }
+    .item-meta { font-size: 0.8rem; color: var(--muted); }
+    .qty-controls { display: flex; align-items: center; gap: 8px; }
+    .qty-btn {
+      width: 30px; height: 30px; border-radius: 6px; border: 1px solid #cbd5e1;
+      background: #f8fafc; font-weight: 700; font-size: 1rem; cursor: pointer;
+    }
+    .checkout-bar {
+      position: fixed; bottom: 0; left: 0; right: 0; background: #fff;
+      padding: 12px 16px; box-shadow: 0 -2px 10px rgba(0,0,0,0.12); z-index: 30;
+    }
+    .checkout-inner { max-width: 600px; margin: 0 auto; }
+    .totals-row { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--muted); margin-bottom: 4px; }
+    .grand-total { display: flex; justify-content: space-between; font-size: 1.15rem; font-weight: 800; margin-bottom: 10px; }
+    .pay-row { display: flex; gap: 8px; }
+    .pay-row select { padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-weight: 600; }
+    .toast {
+      position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+      background: #0f172a; color: #fff; padding: 8px 16px; border-radius: 20px;
+      font-size: 0.85rem; z-index: 50; display: none; box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+    }
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.55);
+      display: none; align-items: center; justify-content: center; z-index: 60; padding: 16px;
+    }
+    .modal { background: #fff; border-radius: 12px; width: 100%; max-width: 400px; padding: 16px; max-height: 90vh; overflow-y: auto; }
+    .modal h2 { font-size: 1.1rem; margin-bottom: 10px; }
+    .form-group { margin-bottom: 10px; }
+    .form-group label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
+    .form-group input { width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
+    .receipt-box { font-family: monospace; font-size: 0.85rem; background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px dashed #94a3b8; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Retail QR POS</h1>
+  <div>
+    <span id="catalogStatus" style="font-size:0.75rem; margin-right:8px;">Syncing...</span>
+    <button class="btn-sm" onclick="loadCatalog()">Sync Sheet</button>
+  </div>
+</header>
+
+<div id="toast" class="toast"></div>
+
+<div class="container">
+  <!-- Scanner Section -->
+  <div class="card">
+    <div id="reader"></div>
+    <div class="scanner-controls">
+      <button id="btnStartScan" class="btn btn-primary" onclick="startScanner()">Start Camera</button>
+      <button id="btnStopScan" class="btn btn-outline" onclick="stopScanner()" style="display:none;">Pause Camera</button>
+    </div>
+    <div class="manual-row">
+      <input type="text" id="manualCode" placeholder="Enter / scan QR code manually..." onkeypress="if(event.key==='Enter') handleManualAdd()" />
+      <button class="btn btn-primary" style="flex:0 0 80px;" onclick="handleManualAdd()">Add</button>
+    </div>
+  </div>
+
+  <!-- Cart Section -->
+  <div class="card">
+    <div class="cart-header">
+      <h3>Current Bill (<span id="cartCount">0</span>)</h3>
+      <button class="btn-sm" style="background:#fee2e2; color:#dc2626;" onclick="clearCart()">Clear</button>
+    </div>
+    <div id="cartItems">
+      <p style="color:var(--muted); text-align:center; padding:16px 0;">Scan a product QR/barcode to begin billing.</p>
+    </div>
+  </div>
+</div>
+
+<!-- Fixed Checkout Footer -->
+<div class="checkout-bar">
+  <div class="checkout-inner">
+    <div class="totals-row">
+      <span>Subtotal: ₹<span id="subtotalEl">0.00</span></span>
+      <span>Tax: ₹<span id="taxEl">0.00</span></span>
+    </div>
+    <div class="grand-total">
+      <span>Grand Total</span>
+      <span>₹<span id="grandTotalEl">0.00</span></span>
+    </div>
+    <div class="pay-row">
+      <select id="paymentMethod">
+        <option value="Cash">Cash</option>
+        <option value="UPI">UPI</option>
+        <option value="Card">Card</option>
+      </select>
+      <button id="btnCheckout" class="btn btn-success" onclick="checkout()">Complete Bill & Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Unknown Product Quick-Add Modal -->
+<div id="newProductModal" class="modal-backdrop">
+  <div class="modal">
+    <h2>Product Not Found</h2>
+    <p style="font-size:0.85rem; color:var(--muted); margin-bottom:10px;">QR not in Google Sheet. Add it now?</p>
+    <div class="form-group"><label>QR Code</label><input id="npQr" readonly /></div>
+    <div class="form-group"><label>Product Name</label><input id="npName" placeholder="e.g. Biscuits 100g" /></div>
+    <div class="form-group"><label>Price (₹)</label><input id="npPrice" type="number" step="0.01" /></div>
+    <div class="form-group"><label>Tax %</label><input id="npTax" type="number" value="0" /></div>
+    <div class="form-group"><label>Initial Stock</label><input id="npStock" type="number" value="50" /></div>
+    <div style="display:flex; gap:8px; margin-top:12px;">
+      <button class="btn btn-outline" onclick="closeModal('newProductModal')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveNewProduct()">Save & Add to Bill</button>
+    </div>
+  </div>
+</div>
+
+<!-- Receipt Modal -->
+<div id="receiptModal" class="modal-backdrop">
+  <div class="modal">
+    <h2>Bill Saved!</h2>
+    <div id="receiptContent" class="receipt-box"></div>
+    <div style="display:flex; gap:8px; margin-top:12px;">
+      <button class="btn btn-outline" onclick="window.print()">Print</button>
+      <button class="btn btn-primary" onclick="closeModal('receiptModal')">Next Customer</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // REPLACE THIS WITH YOUR GOOGLE APPS SCRIPT WEB APP URL
+  const API_URL = "YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL";
+
+  let catalog = {};
+  let cart = {}; // { qr: { qr, name, price, taxPercent, qty } }
+  let html5QrCode = null;
+  let lastScanTime = 0;
+  let lastScanCode = "";
+
+  // Web Audio Beep (like a real supermarket scanner)
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  function playBeep(freq = 1200, duration = 0.08) {
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = freq;
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+    osc.stop(audioCtx.currentTime + duration);
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.style.display = "block";
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => { t.style.display = "none"; }, 2200);
+  }
+
+  async function loadCatalog() {
+    const statusEl = document.getElementById("catalogStatus");
+    statusEl.textContent = "Syncing...";
+    try {
+      const res = await fetch(`${API_URL}?action=getProducts`);
+      const data = await res.json();
+      if (data.status === "success") {
+        catalog = data.products;
+        localStorage.setItem("pos_catalog", JSON.stringify(catalog));
+        statusEl.textContent = `${Object.keys(catalog).length} items`;
+        showToast("Product catalog synced");
+      } else {
+        throw new Error(data.message);
+      }
+    } catch (err) {
+      const cached = localStorage.getItem("pos_catalog");
+      if (cached) {
+        catalog = JSON.parse(cached);
+        statusEl.textContent = `Offline (${Object.keys(catalog).length})`;
+      } else {
+        statusEl.textContent = "Sync Failed";
+      }
+      showToast("Sync error: " + err.message);
+    }
+  }
+
+  function startScanner() {
+    if (!html5QrCode) {
+      html5QrCode = new Html5Qrcode("reader");
+    }
+    const config = { fps: 12, qrbox: { width: 240, height: 180 } };
+    html5QrCode.start(
+      { facingMode: "environment" },
+      config,
+      (decodedText) => onScanSuccess(decodedText)
+    ).then(() => {
+      document.getElementById("btnStartScan").style.display = "none";
+      document.getElementById("btnStopScan").style.display = "block";
+    }).catch(err => {
+      showToast("Camera error: Use HTTPS & allow permission");
+    });
+  }
+
+  function stopScanner() {
+    if (html5QrCode && html5QrCode.isScanning) {
+      html5QrCode.stop().then(() => {
+        document.getElementById("btnStartScan").style.display = "block";
+        document.getElementById("btnStopScan").style.display = "none";
+      });
+    }
+  }
+
+  function onScanSuccess(code) {
+    const now = Date.now();
+    // 1.5s debounce for same code so holding camera doesn't spam cart
+    if (code === lastScanCode && now - lastScanTime < 1500) return;
+    lastScanCode = code;
+    lastScanTime = now;
+    addProductToCart(code.trim());
+  }
+
+  function handleManualAdd() {
+    const input = document.getElementById("manualCode");
+    const code = input.value.trim();
+    if (!code) return;
+    addProductToCart(code);
+    input.value = "";
+  }
+
+  function addProductToCart(qr) {
+    const product = catalog[qr];
+    if (!product) {
+      playBeep(350, 0.25); // Low error tone
+      document.getElementById("npQr").value = qr;
+      document.getElementById("npName").value = "";
+      document.getElementById("npPrice").value = "";
+      document.getElementById("newProductModal").style.display = "flex";
+      return;
+    }
+
+    playBeep(1400, 0.08);
+    if (navigator.vibrate) navigator.vibrate(40);
+
+    if (cart[qr]) {
+      cart[qr].qty += 1;
+    } else {
+      cart[qr] = { ...product, qty: 1 };
+    }
+    showToast(`Added: ${product.name}`);
+    renderCart();
+  }
+
+  function updateQty(qr, delta) {
+    if (!cart[qr]) return;
+    cart[qr].qty += delta;
+    if (cart[qr].qty <= 0) delete cart[qr];
+    renderCart();
+  }
+
+  function clearCart() {
+    cart = {};
+    renderCart();
+  }
+
+  function renderCart() {
+    const container = document.getElementById("cartItems");
+    const keys = Object.keys(cart);
+    let subtotal = 0, taxTotal = 0, count = 0;
+
+    if (keys.length === 0) {
+      container.innerHTML = `<p style="color:var(--muted); text-align:center; padding:16px 0;">Scan a product QR/barcode to begin billing.</p>`;
+    } else {
+      container.innerHTML = keys.map(qr => {
+        const item = cart[qr];
+        const base = item.price * item.qty;
+        const tax = base * (item.taxPercent / 100);
+        subtotal += base;
+        taxTotal += tax;
+        count += item.qty;
+        return `
+          <div class="cart-item">
+            <div class="item-info">
+              <div class="item-name">${item.name}</div>
+              <div class="item-meta">₹${item.price.toFixed(2)} + ${item.taxPercent}% tax • Line: ₹${(base + tax).toFixed(2)}</div>
+            </div>
+            <div class="qty-controls">
+              <button class="qty-btn" onclick="updateQty('${qr}', -1)">-</button>
+              <span style="min-width:20px; text-align:center; font-weight:700;">${item.qty}</span>
+              <button class="qty-btn" onclick="updateQty('${qr}', 1)">+</button>
+            </div>
+          </div>`;
+      }).join("");
+    }
+
+    document.getElementById("cartCount").textContent = count;
+    document.getElementById("subtotalEl").textContent = subtotal.toFixed(2);
+    document.getElementById("taxEl").textContent = taxTotal.toFixed(2);
+    document.getElementById("grandTotalEl").textContent = (subtotal + taxTotal).toFixed(2);
+  }
+
+  async function saveNewProduct() {
+    const product = {
+      qr: document.getElementById("npQr").value.trim(),
+      name: document.getElementById("npName").value.trim(),
+      price: Number(document.getElementById("npPrice").value),
+      taxPercent: Number(document.getElementById("npTax").value) || 0,
+      stock: Number(document.getElementById("npStock").value) || 0
+    };
+    if (!product.name || isNaN(product.price)) {
+      alert("Enter valid name and price.");
+      return;
+    }
+
+    try {
+      const res = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "addProduct", product })
+      });
+      const data = await res.json();
+      if (data.status === "success") {
+        catalog = data.products;
+        closeModal("newProductModal");
+        addProductToCart(product.qr);
+      } else {
+        alert(data.message);
+      }
+    } catch (err) {
+      alert("Failed to save product: " + err.message);
+    }
+  }
+
+  async function checkout() {
+    const items = Object.values(cart);
+    if (items.length === 0) {
+      showToast("Cart is empty!");
+      return;
+    }
+
+    const btn = document.getElementById("btnCheckout");
+    btn.disabled = true;
+    btn.textContent = "Saving to Sheet...";
+
+    try {
+      const payload = {
+        action: "checkout",
+        paymentMethod: document.getElementById("paymentMethod").value,
+        items: items
+      };
+
+      const res = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+
+      if (data.status === "success") {
+        showReceipt(data.invoice);
+        cart = {};
+        renderCart();
+        loadCatalog(); // Refresh stock counts
+      } else {
+        alert("Checkout failed: " + data.message);
+      }
+    } catch (err) {
+      alert("Network error: " + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Complete Bill & Save";
+    }
+  }
+
+  function showReceipt(inv) {
+    const lines = inv.items.map(i =>
+      `<div>${i.name} x${i.qty} <span style="float:right">₹${i.total.toFixed(2)}</span></div>`
+    ).join("");
+
+    document.getElementById("receiptContent").innerHTML = `
+      <div style="text-align:center; font-weight:bold; margin-bottom:6px;">TAX INVOICE</div>
+      <div>No: ${inv.invoiceNo}</div>
+      <div>Pay: ${inv.paymentMethod}</div>
+      <hr style="margin:8px 0; border-top:1px dashed #94a3b8;">
+      ${lines}
+      <hr style="margin:8px 0; border-top:1px dashed #94a3b8;">
+      <div>Subtotal <span style="float:right">₹${inv.subtotal.toFixed(2)}</span></div>
+      <div>Tax <span style="float:right">₹${inv.taxTotal.toFixed(2)}</span></div>
+      <div style="font-weight:bold; font-size:1rem; margin-top:4px;">
+        TOTAL <span style="float:right">₹${inv.grandTotal.toFixed(2)}</span>
+      </div>
+    `;
+    document.getElementById("receiptModal").style.display = "flex";
+  }
+
+  function closeModal(id) {
+    document.getElementById(id).style.display = "none";
+  }
+
+  // Initialize on load
+  window.addEventListener("DOMContentLoaded", loadCatalog);
+</script>
+</body>
+</html>
